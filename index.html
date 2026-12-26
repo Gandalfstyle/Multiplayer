@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <title>Tanques</title>
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@700&display=swap" rel="stylesheet">
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
 :root{--bg:#1b1145;--panel:#2e3628;--line:#57624a;--text:#f1ecd9;--accent:#e9b949}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
@@ -106,9 +106,8 @@ const PREFIX='tanques-jm-2026-', W=1600, H=900, R=32, MAX=8;
 const COLORS=['#2fc4ff','#ff3d8b','#ffa52f','#4dff6a','#b96bff','#ffe93d','#2effd5','#ff5340'];
 const INK='#07101f';
 const P='#c264ff', O='#ffa52f', C='#35c8ff', M='#ff4d6d';
-const WALLS=[[260,180,150,30,P],[260,210,30,150,P],[640,290,200,30,P],[640,320,30,130,P],[760,600,200,30,P],[930,470,30,130,P],
-[1310,540,30,180,P],[1190,690,120,30,P],[470,360,56,56,M],[470,560,64,64,C],[1080,300,64,64,C],[1090,560,56,56,M],[1300,180,56,56,'#5cff7a'],
-[500,90,28,120,O],[110,600,170,34,O],[1320,290,170,34,O],[1090,690,28,120,O]];
+const WALLS=[[320,190,180,30,P],[320,220,30,120,P],[1100,190,180,30,C],[1250,220,30,120,C],
+[320,680,180,30,C],[320,560,30,120,C],[1100,680,180,30,P],[1250,560,30,120,P],[760,410,80,80,O]];
 const $=id=>document.getElementById(id);
 let peer, conn, timers=[], raf, players=new Map(), bullets=[], fx=[], marks=[], shake=0, ground;
 const input={m:[0,0]};
@@ -189,21 +188,22 @@ function update(dt,now){
   players.forEach((p,c)=>{
     if(p.hp<=0){p.wait-=dt; if(p.wait<=0){spawn(p);sendLife(c,p);ring(p.x,p.y,p.color,90)} return}
     if(now-p.seen>600)p.m=[0,0];
-    p.cool-=dt; p.safe-=dt; p.recoil=Math.max(0,p.recoil-dt*60);
-    const ox=p.x, oy=p.y, nx=p.x+p.m[0]*260*dt, ny=p.y+p.m[1]*260*dt;
-    if(!hitsWall(nx,p.y,R))p.x=nx;
-    if(!hitsWall(p.x,ny,R))p.y=ny;
+    p.cool-=dt; p.safe-=dt; p.hit=Math.max(0,(p.hit||0)-dt); p.recoil=Math.max(0,p.recoil-dt*60);
+    const ox=p.x, oy=p.y, nx=p.x+p.m[0]*300*dt, ny=p.y+p.m[1]*300*dt;
+    const clear=(x,y)=>![...players.values()].some(o=>{if(o===p||o.hp<=0)return false; const d=Math.hypot(o.x-x,o.y-y); return d<74&&d<Math.hypot(o.x-p.x,o.y-p.y)});
+    if(!hitsWall(nx,p.y,R)&&clear(nx,p.y))p.x=nx;
+    if(!hitsWall(p.x,ny,R)&&clear(p.x,ny))p.y=ny;
     const moved=Math.hypot(p.x-ox,p.y-oy);
     if(Math.hypot(...p.m)>.2){
       const diff=Math.atan2(p.m[1],p.m[0])-p.angle;
-      p.angle+=Math.atan2(Math.sin(diff),Math.cos(diff))*Math.min(1,12*dt);
+      p.angle+=Math.atan2(Math.sin(diff),Math.cos(diff))*Math.min(1,20*dt);
     }
     p.tread+=moved; p.mark+=moved;
     if(p.mark>14){p.mark=0; marks.push({x:p.x,y:p.y,a:p.angle,t:3,color:p.color})}
     if(p.shot&&p.cool<=0){
       const a=p.turret=Math.atan2(p.shot[1],p.shot[0]), cos=Math.cos(a), sin=Math.sin(a);
-      p.shot=null; p.cool=.4; p.recoil=12;
-      bullets.push({x:p.x,y:p.y,vx:cos*700,vy:sin*700,owner:c,color:p.color,life:2,trail:[]});
+      p.shot=null; p.cool=.25; p.recoil=12;
+      bullets.push({x:p.x,y:p.y,vx:cos*1000,vy:sin*1000,owner:c,color:p.color,life:2,trail:[]});
       burst(p.x+cos*58,p.y+sin*58,'#ffd36b',10,220,6);
     }
   });
@@ -212,12 +212,14 @@ function update(dt,now){
     b.x+=b.vx*dt; b.y+=b.vy*dt; b.life-=dt;
     if(b.life<=0||hitsWall(b.x,b.y,7)){burst(b.x,b.y,'#f1ecd9',8,180,4);return false}
     for(const [c,p] of players){
-      if(c===b.owner||p.hp<=0||Math.hypot(p.x-b.x,p.y-b.y)>R+7)continue;
+      const dx=b.x-p.x, dy=b.y-p.y, ca=Math.cos(p.angle), sa=Math.sin(p.angle);
+      if(c===b.owner||p.hp<=0||Math.abs(dx*ca+dy*sa)>54||Math.abs(dy*ca-dx*sa)>52)continue;
+      p.hit=.5;
       burst(b.x,b.y,p.color,14,260,6);
       if(p.safe<=0){
         p.hp--; shake=Math.max(shake,6);
         if(p.hp===0){
-          p.wait=2.5; shake=18; ring(p.x,p.y,'#ffd36b',150);
+          p.wait=1.5; shake=18; ring(p.x,p.y,'#ffd36b',150);
           burst(p.x,p.y,'#ff8a3d',40,420,11); burst(p.x,p.y,'#8a6bff',25,200,16);
           const o=players.get(b.owner); if(o){o.score++;sendLife(b.owner,o)} scores();
         }
@@ -256,7 +258,7 @@ function makeGround(){
   return c;
 }
 function draw(){
-  const cv=$('arena'), g=cv.getContext('2d'), d=devicePixelRatio||1;
+  const cv=$('arena'), g=cv.getContext('2d'), d=Math.min(1.5,devicePixelRatio||1);
   const cw=cv.clientWidth*d|0, ch=cv.clientHeight*d|0;
   if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch}
   g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,cw,ch);
@@ -272,8 +274,9 @@ function draw(){
   players.forEach(p=>{
     if(p.hp<=0)return;
     g.save(); g.translate(p.x,p.y);
+    if(p.hit>0&&(p.hit*12|0)%2)g.globalAlpha=.15;
     box(g,-32,-22,78,64,28,'#00000040');
-    g.shadowColor=p.color; g.shadowBlur=22*d*s;
+    dot(g,0,0,52,p.color+'2e');
     g.save(); g.rotate(p.angle);
     [-39,19].forEach(y=>{
       shape(g,-41,y,82,20,8,p.color);
@@ -298,10 +301,8 @@ function draw(){
   });
   g.globalCompositeOperation='lighter'; g.lineCap='round';
   bullets.forEach(b=>{
-    const [x,y]=b.trail[0]||[b.x,b.y];
-    [[22,.2,b.color],[11,.8,b.color],[4,1,'#fff']].forEach(([w,a,col])=>{
-      g.globalAlpha=a; g.lineWidth=w; g.strokeStyle=col; g.beginPath(); g.moveTo(x,y); g.lineTo(b.x,b.y); g.stroke();
-    });
+    dot(g,b.x-b.vx*.018,b.y-b.vy*.018,7,b.color+'88');
+    dot(g,b.x,b.y,15,b.color+'66'); dot(g,b.x,b.y,9,b.color); dot(g,b.x,b.y,4,'#fff');
   });
   fx.forEach(f=>{
     const k=f.t/f.max; g.globalAlpha=k;
