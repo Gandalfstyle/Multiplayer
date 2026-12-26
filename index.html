@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Tanques</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{--bg:#20261d;--panel:#2e3628;--line:#57624a;--text:#f1ecd9;--accent:#e9b949}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;overflow:hidden}
+.view{position:fixed;inset:0;display:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.view.on{display:flex}
+#home{flex-direction:column;align-items:center;justify-content:safe center;gap:12px;overflow:auto;padding:20px}
+h1{font-size:44px;font-weight:900}
+input,button{font:700 16px system-ui,sans-serif;border-radius:10px;border:2px solid var(--line);background:var(--panel);color:var(--text);padding:12px 16px}
+input{width:min(320px,100%);text-align:center;user-select:text;-webkit-user-select:text}
+button{width:min(320px,100%);cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent);color:#20261d}
+button:disabled{opacity:.5}
+#msg{min-height:20px;text-align:center;color:var(--accent)}
+#host{flex-direction:column}
+.bar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:8px 14px;background:var(--panel)}
+.bar button{width:auto;padding:6px 12px}
+#code{font-size:30px;font-weight:900;letter-spacing:.2em;color:var(--accent)}
+#scores{display:flex;flex-wrap:wrap;gap:12px;font-weight:700}
+#arenaBox{flex:1;min-height:0}
+canvas{display:block;width:100%;height:100%}
+#pad{flex-direction:column;touch-action:none}
+#pad .bar{justify-content:space-between}
+.sticks{flex:1;display:flex;min-height:0}
+.zone{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;touch-action:none}
+.base{width:min(40vw,190px);aspect-ratio:1;border-radius:50%;background:var(--panel);border:3px solid var(--line);position:relative}
+.knob{position:absolute;left:31%;top:31%;width:38%;height:38%;border-radius:50%;background:var(--text);pointer-events:none}
+#aim .knob{background:#e0573e}
+</style>
+</head>
+<body>
+
+<section id="home" class="view on">
+  <h1>Tanques</h1>
+  <button class="main" id="create">Crear sala (pantalla de arena)</button>
+  <p>o únete como control</p>
+  <input id="joinCode" maxlength="4" placeholder="Código" autocomplete="off" autocapitalize="characters">
+  <input id="name" maxlength="10" placeholder="Tu nombre" autocomplete="off">
+  <button id="join">Unirse a la sala</button>
+  <p id="msg" role="status"></p>
+</section>
+
+<section id="host" class="view">
+  <div class="bar">
+    <span>Código <span id="code">····</span></span>
+    <span id="status">Conectando…</span>
+    <div id="scores"></div>
+    <button class="leave">Salir</button>
+  </div>
+  <div id="arenaBox"><canvas id="arena"></canvas></div>
+</section>
+
+<section id="pad" class="view">
+  <div class="bar"><strong id="me"></strong><span id="life"></span><button class="leave">Salir</button></div>
+  <div class="sticks">
+    <div class="zone" id="move"><div class="base"><div class="knob"></div></div><span>Mover</span></div>
+    <div class="zone" id="aim"><div class="base"><div class="knob"></div></div><span>Apuntar y disparar</span></div>
+  </div>
+</section>
+
+<script>
+const PREFIX='tanques-jm-2026-', W=1600, H=900, R=32, MAX=8;
+const COLORS=['#e9b949','#e0573e','#4fa3d9','#8fce5a','#c57be0','#f28cb1','#5fd4c0','#f1ecd9'];
+const WALLS=[[360,200,80,220],[360,620,240,70],[1160,480,80,220],[1000,210,240,70],[760,370,80,160]];
+const $=id=>document.getElementById(id);
+let peer, conn, timers=[], raf, players=new Map(), bullets=[];
+const input={m:[0,0],a:[0,0]};
+
+function show(id){document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id===id))}
+function reset(text=''){
+  timers.forEach(clearInterval); timers=[]; cancelAnimationFrame(raf);
+  if(peer){const p=peer; peer=null; p.destroy()}
+  conn=null; players.clear(); bullets=[];
+  $('join').disabled=false; $('msg').textContent=text; show('home');
+}
+document.querySelectorAll('.leave').forEach(b=>b.onclick=()=>reset());
+function awake(){navigator.wakeLock?.request('screen').catch(()=>{})}
+
+/* ---------- Sala (arena) ---------- */
+$('create').onclick=()=>{
+  if(!window.Peer) return $('msg').textContent='No cargó PeerJS. Revisa tu internet y recarga.';
+  reset(); show('host'); awake();
+  const code=Array.from({length:4},()=>'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random()*31|0]).join('');
+  $('code').textContent=code; $('status').textContent='Conectando…'; $('scores').textContent='';
+  const me=peer=new Peer(PREFIX+code);
+  me.on('open',()=>$('status').textContent='Sala lista');
+  me.on('error',e=>$('status').textContent='Error de conexión ('+e.type+'). Sal y crea otra sala.');
+  me.on('disconnected',()=>{if(peer===me&&!me.destroyed)me.reconnect()});
+  me.on('connection',c=>{
+    c.on('data',d=>{
+      if(d.type==='join'&&!players.has(c)){
+        if(players.size>=MAX){c.send({type:'full'});return}
+        const used=[...players.values()].map(p=>p.color);
+        const p={name:String(d.name).slice(0,10),color:COLORS.find(x=>!used.includes(x)),score:0,m:[0,0],a:[0,0],angle:0,cool:0,seen:0};
+        spawn(p); players.set(c,p); scores();
+        c.send({type:'ok',color:p.color}); sendLife(c,p);
+      }
+      const p=players.get(c);
+      if(p&&d.type==='input'){p.m=vec(d.m);p.a=vec(d.a);p.seen=performance.now()}
+    });
+    const gone=()=>{if(players.delete(c))scores()};
+    c.on('close',gone); c.on('error',gone);
+    c.on('iceStateChanged',s=>{if(s==='failed'||s==='closed')gone()});
+  });
+  let last=performance.now();
+  const loop=now=>{update(Math.min(.04,(now-last)/1000),now); last=now; draw(); raf=requestAnimationFrame(loop)};
+  raf=requestAnimationFrame(loop);
+};
+
+function vec(v){
+  let x=+v?.[0]||0, y=+v?.[1]||0; const l=Math.max(1,Math.hypot(x,y));
+  return [x/l,y/l];
+}
+function hitsWall(x,y,r){
+  return x<r||y<r||x>W-r||y>H-r||WALLS.some(([wx,wy,w,h])=>
+    Math.hypot(x-Math.max(wx,Math.min(x,wx+w)),y-Math.max(wy,Math.min(y,wy+h)))<r);
+}
+function spawn(p){
+  const spots=[[90,90],[1510,810],[1510,90],[90,810],[800,90],[800,810],[90,450],[1510,450]];
+  const far=s=>Math.min(9999,...[...players.values()].filter(o=>o!==p&&o.hp>0).map(o=>Math.hypot(o.x-s[0],o.y-s[1])));
+  [p.x,p.y]=spots.reduce((a,b)=>far(b)>far(a)?b:a);
+  p.hp=3; p.wait=0; p.safe=1.5;
+}
+function sendLife(c,p){if(c.open)c.send({type:'life',hp:p.hp,score:p.score})}
+function scores(){
+  $('scores').replaceChildren(...[...players.values()].sort((a,b)=>b.score-a.score).map(p=>{
+    const s=document.createElement('span'); s.style.color=p.color; s.textContent=p.name+' '+p.score; return s;
+  }));
+}
+function update(dt,now){
+  players.forEach((p,c)=>{
+    if(p.hp<=0){p.wait-=dt; if(p.wait<=0){spawn(p);sendLife(c,p)} return}
+    if(now-p.seen>600){p.m=[0,0];p.a=[0,0]}
+    p.cool-=dt; p.safe-=dt;
+    const nx=p.x+p.m[0]*260*dt, ny=p.y+p.m[1]*260*dt;
+    if(!hitsWall(nx,p.y,R))p.x=nx;
+    if(!hitsWall(p.x,ny,R))p.y=ny;
+    if(Math.hypot(...p.a)>.35){
+      p.angle=Math.atan2(p.a[1],p.a[0]);
+      if(p.cool<=0){
+        p.cool=.55;
+        bullets.push({x:p.x,y:p.y,vx:Math.cos(p.angle)*650,vy:Math.sin(p.angle)*650,owner:c,color:p.color,life:2});
+      }
+    } else if(Math.hypot(...p.m)>.2) p.angle=Math.atan2(p.m[1],p.m[0]);
+  });
+  bullets=bullets.filter(b=>{
+    b.x+=b.vx*dt; b.y+=b.vy*dt; b.life-=dt;
+    if(b.life<=0||hitsWall(b.x,b.y,7))return false;
+    for(const [c,p] of players){
+      if(c===b.owner||p.hp<=0||Math.hypot(p.x-b.x,p.y-b.y)>R+7)continue;
+      if(p.safe<=0){
+        p.hp--;
+        if(p.hp===0){p.wait=2.5; const o=players.get(b.owner); if(o){o.score++;sendLife(b.owner,o)} scores()}
+        sendLife(c,p);
+      }
+      return false;
+    }
+    return true;
+  });
+}
+function draw(){
+  const cv=$('arena'), g=cv.getContext('2d'), d=devicePixelRatio||1;
+  const cw=cv.clientWidth*d|0, ch=cv.clientHeight*d|0;
+  if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch}
+  g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,cw,ch);
+  const s=Math.min(cw/W,ch/H); g.setTransform(s,0,0,s,(cw-W*s)/2,(ch-H*s)/2);
+  g.fillStyle='#b7a77a'; g.fillRect(0,0,W,H);
+  g.fillStyle='#4a533c'; WALLS.forEach(w=>g.fillRect(...w));
+  g.textAlign='center'; g.font='bold 26px system-ui';
+  if(!players.size){g.fillStyle='#20261d'; g.fillText('Únete desde tu celular con el código '+$('code').textContent,W/2,120)}
+  players.forEach(p=>{
+    if(p.hp<=0)return;
+    g.save(); g.translate(p.x,p.y); g.globalAlpha=p.safe>0?.55:1;
+    g.rotate(p.angle);
+    g.fillStyle='#20261d'; g.fillRect(-36,-34,72,68);
+    g.fillStyle=p.color; g.fillRect(-32,-23,64,46);
+    g.fillStyle='#20261d'; g.fillRect(0,-9,54,18);
+    g.beginPath(); g.arc(0,0,18,0,7); g.fill();
+    g.restore();
+    g.fillStyle='#20261d'; g.fillText(p.name,p.x,p.y-52);
+    for(let i=0;i<p.hp;i++)g.fillRect(p.x-28+i*20,p.y+42,16,8);
+  });
+  bullets.forEach(b=>{g.beginPath();g.arc(b.x,b.y,8,0,7);g.fillStyle=b.color;g.fill();g.lineWidth=3;g.strokeStyle='#20261d';g.stroke()});
+}
+
+/* ---------- Control ---------- */
+$('join').onclick=()=>{
+  const code=$('joinCode').value.trim().toUpperCase(), name=$('name').value.trim()||'Jugador';
+  if(code.length!==4) return $('msg').textContent='El código tiene 4 caracteres.';
+  if(!window.Peer) return $('msg').textContent='No cargó PeerJS. Revisa tu internet y recarga.';
+  reset('Buscando sala…'); $('join').disabled=true; awake();
+  const fail=()=>reset('No se pudo conectar. Revisa el código y que la sala siga abierta.');
+  let joined=false;
+  const timeout=setTimeout(()=>{if(peer===me&&!joined)fail()},10000);
+  const me=peer=new Peer();
+  me.on('error',()=>{if(peer===me&&!joined)fail()});
+  me.on('open',()=>{
+    conn=me.connect(PREFIX+code,{reliable:true});
+    conn.on('open',()=>conn.send({type:'join',name}));
+    conn.on('data',d=>{
+      if(d.type==='full') return reset('La sala está llena (8 jugadores).');
+      if(d.type==='ok'){
+        joined=true; clearTimeout(timeout); show('pad');
+        $('me').textContent=name; $('me').style.color=d.color;
+        timers.push(setInterval(()=>{if(conn?.open)conn.send({type:'input',m:input.m,a:input.a})},50));
+      }
+      if(d.type==='life') $('life').textContent=(d.hp>0?'Vida '+d.hp+'/3':'Destruido, reapareciendo…')+' | Bajas '+d.score;
+    });
+    conn.on('close',()=>{if(peer===me)reset('La sala se cerró.')});
+  });
+};
+
+function stick(id,key){
+  const zone=$(id), base=zone.querySelector('.base'), knob=base.firstElementChild;
+  let pid=null;
+  const set=e=>{
+    const r=base.getBoundingClientRect(), max=r.width*.35;
+    input[key]=vec([(e.clientX-r.left-r.width/2)/max,(e.clientY-r.top-r.height/2)/max]);
+    knob.style.transform=`translate(${input[key][0]*max}px,${input[key][1]*max}px)`;
+  };
+  zone.onpointerdown=e=>{if(pid!==null)return; pid=e.pointerId; zone.setPointerCapture(pid); set(e)};
+  zone.onpointermove=e=>{if(e.pointerId===pid)set(e)};
+  zone.onpointerup=zone.onpointercancel=zone.onlostpointercapture=e=>{
+    if(e.pointerId!==pid)return;
+    pid=null; input[key]=[0,0]; knob.style.transform='';
+  };
+}
+stick('move','m'); stick('aim','a');
+</script>
+</body>
+</html>
