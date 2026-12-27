@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<title>Sala de juegos</title>
+<title>Minijuegos multijugador online</title>
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#1b1145;--panel:#2e3628;--line:#57624a;--text:#f1ecd9;--accent:#e9b949}
@@ -85,8 +85,9 @@ button:active{transform:scale(.97);box-shadow:0 0 20px currentColor}
 <body>
 
 <section id="home" class="view on">
-  <h1>Tanques</h1>
-  <button class="main" id="create">Crear sala (pantalla de arena)</button>
+  <h1>Minijuegos</h1>
+  <p>Multijugador online</p>
+  <button class="main" id="create">Crear sala</button>
   <p>o únete como control</p>
   <input id="joinCode" maxlength="4" placeholder="Código" autocomplete="off" autocapitalize="characters">
   <input id="name" maxlength="10" placeholder="Tu nombre" autocomplete="off">
@@ -103,6 +104,8 @@ button:active{transform:scale(.97);box-shadow:0 0 20px currentColor}
     <button id="play"><b>💥</b>Tanques<small>Batalla en la arena</small></button>
     <button id="play2"><b>🏁</b>Tropiezos<small>Carrera de obstáculos</small></button>
     <button id="play3"><b>🍅</b>Cocina Exprés<small>Cooperativo</small></button>
+    <button id="play4"><b>🏃</b>Esquiva 3x3<small>8 direcciones</small></button>
+    <button id="play5"><b>🔥</b>Brasa y Gota<small>Puzle cooperativo</small></button>
     <button disabled><b>＋</b>Próximamente<small>Nuevo juego</small></button>
   </div>
   <button class="leave">Cerrar sala</button>
@@ -570,6 +573,102 @@ function kitchenGame(){
   return {add:(c,p)=>init(p),tap:(c,p)=>{const s=near(p); if(s&&time>0)use(p,s)},frame,label:'Toca para usar'};
 }
 
+function ctx(){
+  const cv=$('arena'), g=cv.getContext('2d'), d=Math.min(1.5,devicePixelRatio||1);
+  const cw=cv.clientWidth*d|0, ch=cv.clientHeight*d|0;
+  if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch}
+  g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,cw,ch);
+  const k=Math.min(cw/W,ch/H); g.setTransform(k,0,0,k,(cw-W*k)/2,(ch-H*k)/2);
+  g.fillStyle='#0c1626'; g.fillRect(0,0,W,H); g.textAlign='center'; g.font="700 40px 'Rajdhani',system-ui";
+  return g;
+}
+function dodgeGame(){
+  let waves,t,bad,end,msg;
+  const init=p=>Object.assign(p,{cx:1,cy:1,lives:3,hurt:0,label:''});
+  const next=()=>{t=0; bad=[0,1,2,3,4,5,6,7,8].sort(()=>Math.random()-.5).slice(0,Math.min(7,3+waves/5|0))};
+  const restart=()=>{players.forEach(init); waves=0; end=0; next()};
+  restart();
+  const shot=(c,p,a)=>{
+    if(end||p.lives<=0)return; const v=vec(a), q=Math.round(Math.atan2(v[1],v[0])/(Math.PI/4))*Math.PI/4;
+    p.cx=Math.max(0,Math.min(2,p.cx+Math.round(Math.cos(q)))); p.cy=Math.max(0,Math.min(2,p.cy+Math.round(Math.sin(q))));
+  };
+  const frame=dt=>{
+    const g=ctx(), list=[...players.values()], dur=Math.max(.9,2-waves*.04);
+    if(end){if((end-=dt)<=0)restart()}
+    else if(list.length&&(t+=dt)>=dur){
+      list.forEach(p=>{if(p.lives>0&&bad.includes(p.cy*3+p.cx)){p.lives--; p.hurt=.5}});
+      const alive=list.filter(p=>p.lives>0);
+      if(!alive.length||(list.length>1&&alive.length===1)){end=4; msg=alive[0]?'¡Gana '+alive[0].name+'!':'Fin: '+waves+' tandas'}
+      else{waves++; next()}
+    }
+    const n=Math.max(1,list.length), cols=Math.min(n,4), rows=Math.ceil(n/cols);
+    const size=Math.min(W/cols-30,H/rows-110), cell=size/3;
+    list.forEach((p,i)=>{
+      p.hurt-=dt;
+      const x0=W/cols*(i%cols+.5)-size/2, y0=H/rows*((i/cols|0)+.5)-size/2+20;
+      for(let j=0;j<9;j++){
+        const x=x0+(j%3+.5)*cell, y=y0+((j/3|0)+.5)*cell, h=cell*.47;
+        box(g,x-h,y-h,h*2,h*2,12,'#1b2b4a');
+        if(!end&&p.lives>0&&bad.includes(j)){const k=Math.min(1,t/dur), r=h*k; g.globalAlpha=.25+.75*k; box(g,x-r,y-r,r*2,r*2,12*k,'#ffd23f'); g.globalAlpha=1}
+      }
+      const x=x0+(p.cx+.5)*cell, y=y0+(p.cy+.5)*cell, r=cell*.27;
+      g.globalAlpha=p.lives>0?1:.3;
+      if(!(p.hurt>0&&(p.hurt*12|0)%2)){dot(g,x,y,r,p.color); [-1,1].forEach(q=>{dot(g,x+q*r*.33,y-r*.15,r*.22,'#fff'); dot(g,x+q*r*.33,y-r*.15,r*.1,'#07101f')})}
+      g.globalAlpha=1; g.fillStyle=p.color; g.fillText(p.name+'  ♥ '+Math.max(0,p.lives),x0+size/2,y0-18);
+      info([...players.keys()][i],p,p.lives>0?'Vidas '+p.lives:'Eliminado');
+    });
+    if(end){box(g,450,360,700,160,24,'#07101fee'); g.fillStyle='#fff'; g.fillText(msg,800,455)}
+    $('scores').textContent='Tandas '+waves;
+  };
+  return {add:(c,p)=>{init(p); if(waves>0)p.lives=0},shot,frame,label:'Desliza en 8 direcciones'};
+}
+function elementsGame(){
+  const PLAT=[[0,840,1600,60],[0,690,1300,24],[300,540,1300,24],[0,390,1300,24]];
+  const POOL=[[500,840,'fire'],[900,840,'water'],[600,690,'water'],[900,690,'fire'],[850,540,'acid'],[750,390,'fire'],[450,390,'water']];
+  const COL={fire:'#ff6a2a',water:'#35b6ff',acid:'#6dff4a'}, DOOR={fire:90,water:220};
+  let n=0,who=0,held=false,cs=[],gems,msg='',wait=0;
+  const restart=()=>{
+    const list=[...players.values()], solo=list.length<2;
+    cs=(solo?['fire','water']:list.map((p,i)=>i%2?'water':'fire')).map((e,i)=>({e,p:list[solo?0:i],x:80+i*40,y:840,vx:0,vy:0,floor:true}));
+    n=list.length; who=0;
+    gems=[[700,800,'fire'],[1100,800,'water'],[400,650,'fire'],[1100,650,'water'],[1100,500,'fire'],[600,350,'water']]; msg='';
+  };
+  restart();
+  const frame=(dt,now)=>{
+    const g=ctx();
+    if(players.size!==n)restart();
+    if(wait&&(wait-=dt)<=0){wait=0; restart()}
+    if(n===1){const down=cs[0].p.m[1]>.8; if(down&&!held)who=1-who; held=down}
+    const open=cs.some(c=>c.floor&&c.y===540&&(Math.abs(c.x-380)<35||Math.abs(c.x-660)<35));
+    const walls=open?PLAT:[...PLAT,[500,414,24,126]];
+    if(!wait)cs.forEach((c,i)=>{
+      c.vx=c.p&&(n>1||i===who)?c.p.m[0]*300:0; c.vy+=2000*dt;
+      const hit=(x,y)=>walls.find(([a,b,w,h])=>x+20>a&&x-20<a+w&&y>b&&y-56<b+h);
+      const nx=Math.max(20,Math.min(1580,c.x+c.vx*dt)); if(!hit(nx,c.y))c.x=nx;
+      const ny=c.y+c.vy*dt, w=hit(c.x,ny); c.floor=false;
+      if(w){if(c.vy>0){c.y=w[1]; c.floor=true}else c.y=w[1]+w[3]+56; c.vy=0}else c.y=ny;
+      if(c.floor&&POOL.some(([x,y,e])=>c.y===y&&c.x>x&&c.x<x+70&&e!==c.e)){wait=1.2; msg='¡Ups! Otra vez'}
+      gems=gems.filter(([x,y,e])=>e!==c.e||Math.hypot(c.x-x,c.y-28-y)>36);
+    });
+    if(!wait&&cs.every(c=>c.floor&&c.y===390&&Math.abs(c.x-DOOR[c.e])<40)){wait=3; msg='¡Nivel superado!'}
+    PLAT.forEach(a=>box(g,...a,8,'#6a5a8c'));
+    POOL.forEach(([x,y,e])=>box(g,x,y-4,70,18,8,COL[e]));
+    for(const e in DOOR){box(g,DOOR[e]-36,300,72,90,30,COL[e]); box(g,DOOR[e]-24,312,48,78,22,'#0c1626')}
+    [380,660].forEach(x=>box(g,x-30,open?536:528,60,12,5,'#ffd23f'));
+    if(!open)box(g,500,414,24,126,6,'#ffd23f');
+    gems.forEach(([x,y,e])=>{g.save(); g.translate(x,y); g.rotate(.785); box(g,-13,-13,26,26,4,COL[e]); g.restore()});
+    cs.forEach((c,i)=>{
+      box(g,c.x-20,c.y-56,40,56,18,COL[c.e]); dot(g,c.x,c.y-60,c.e==='fire'?12:9,c.e==='fire'?'#ffd23f':'#c9ecff');
+      dot(g,c.x-8,c.y-36,6,'#fff'); dot(g,c.x+8,c.y-36,6,'#fff'); dot(g,c.x-8,c.y-36,3,'#07101f'); dot(g,c.x+8,c.y-36,3,'#07101f');
+      g.fillStyle='#fff'; if(n===1){if(i===who)g.fillText('▼',c.x,c.y-78)}else g.fillText(c.p.name,c.x,c.y-78-(i%3)*30)
+    });
+    g.fillStyle='#fff'; g.fillText(msg,800,150);
+    $('scores').textContent='Gemas por recoger: '+gems.length;
+    players.forEach((p,c)=>info(c,p,n===1?'Controlas a '+(who?'Gota':'Brasa')+' (baja el joystick para cambiar)':'Eres '+(cs.find(x=>x.p===p)?.e==='fire'?'Brasa':'Gota')));
+  };
+  const jump=(c,p)=>{const k=n===1?cs[who]:cs.find(x=>x.p===p); if(k&&k.floor&&!wait){k.vy=-850; k.floor=false}};
+  return {add(){},tap:jump,frame,label:'Toca para saltar'};
+}
 let current=null, gameId='', stream;
 function announce(c){c.send({type:'game',id:gameId,label:current?.label})}
 function pick(id,make){
@@ -580,6 +679,8 @@ function pick(id,make){
 $('play').onclick=()=>pick('tanques',tankGame);
 $('play2').onclick=()=>pick('carrera',raceGame);
 $('play3').onclick=()=>pick('cocina',kitchenGame);
+$('play4').onclick=()=>pick('esquiva',dodgeGame);
+$('play5').onclick=()=>pick('elementos',elementsGame);
 $('back').onclick=()=>pick('');
 function selfLabel(){document.querySelectorAll('.selfplay').forEach(b=>b.textContent=local?'Dejar de jugar':'Jugar en este dispositivo')}
 function toggleSelf(){
