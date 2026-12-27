@@ -623,15 +623,15 @@ function dodgeGame(){
   return {add:(c,p)=>{init(p); if(waves>0)p.lives=0},shot,frame,label:'Desliza en 8 direcciones'};
 }
 function elementsGame(){
-  const PLAT=[[0,840,1600,60],[0,690,1300,24],[300,540,1300,24],[0,390,1300,24]];
-  const POOL=[[500,840,'fire'],[900,840,'water'],[600,690,'water'],[900,690,'fire'],[850,540,'acid'],[750,390,'fire'],[450,390,'water']];
+  const PLAT=[[0,840,1600,60],[0,630,1300,24],[300,420,1300,24],[0,210,1300,24]];
+  const POOL=[[500,840,'fire'],[900,840,'water'],[600,630,'water'],[900,630,'fire'],[850,420,'acid'],[750,210,'fire'],[450,210,'water']];
   const COL={fire:'#ff6a2a',water:'#35b6ff',acid:'#6dff4a'}, DOOR={fire:90,water:220};
   let n=0,who=0,held=false,cs=[],gems,msg='',wait=0;
   const restart=()=>{
     const list=[...players.values()], solo=list.length<2;
     cs=(solo?['fire','water']:list.map((p,i)=>i%2?'water':'fire')).map((e,i)=>({e,p:list[solo?0:i],x:80+i*40,y:840,vx:0,vy:0,floor:true}));
     n=list.length; who=0;
-    gems=[[700,800,'fire'],[1100,800,'water'],[400,650,'fire'],[1100,650,'water'],[1100,500,'fire'],[600,350,'water']]; msg='';
+    gems=[[700,800,'fire'],[1100,800,'water'],[400,590,'fire'],[1100,590,'water'],[1100,380,'fire'],[600,170,'water']]; msg='';
   };
   restart();
   const frame=(dt,now)=>{
@@ -639,8 +639,8 @@ function elementsGame(){
     if(players.size!==n)restart();
     if(wait&&(wait-=dt)<=0){wait=0; restart()}
     if(n===1){const down=cs[0].p.m[1]>.8; if(down&&!held)who=1-who; held=down}
-    const open=cs.some(c=>c.floor&&c.y===540&&(Math.abs(c.x-380)<35||Math.abs(c.x-660)<35));
-    const walls=open?PLAT:[...PLAT,[500,414,24,126]];
+    const open=cs.some(c=>c.floor&&c.y===420&&(Math.abs(c.x-380)<35||Math.abs(c.x-660)<35));
+    const walls=open?PLAT:[...PLAT,[500,234,24,186]];
     if(!wait)cs.forEach((c,i)=>{
       c.vx=c.p&&(n>1||i===who)?c.p.m[0]*300:0; c.vy+=2000*dt;
       const hit=(x,y)=>walls.find(([a,b,w,h])=>x+20>a&&x-20<a+w&&y>b&&y-56<b+h);
@@ -650,23 +650,23 @@ function elementsGame(){
       if(c.floor&&POOL.some(([x,y,e])=>c.y===y&&c.x>x&&c.x<x+70&&e!==c.e)){wait=1.2; msg='¡Ups! Otra vez'}
       gems=gems.filter(([x,y,e])=>e!==c.e||Math.hypot(c.x-x,c.y-28-y)>36);
     });
-    if(!wait&&cs.every(c=>c.floor&&c.y===390&&Math.abs(c.x-DOOR[c.e])<40)){wait=3; msg='¡Nivel superado!'}
+    if(!wait&&cs.every(c=>c.floor&&c.y===210&&Math.abs(c.x-DOOR[c.e])<40)){wait=3; msg='¡Nivel superado!'}
     PLAT.forEach(a=>box(g,...a,8,'#6a5a8c'));
     POOL.forEach(([x,y,e])=>box(g,x,y-4,70,18,8,COL[e]));
-    for(const e in DOOR){box(g,DOOR[e]-36,300,72,90,30,COL[e]); box(g,DOOR[e]-24,312,48,78,22,'#0c1626')}
-    [380,660].forEach(x=>box(g,x-30,open?536:528,60,12,5,'#ffd23f'));
-    if(!open)box(g,500,414,24,126,6,'#ffd23f');
+    for(const e in DOOR){box(g,DOOR[e]-36,120,72,90,30,COL[e]); box(g,DOOR[e]-24,132,48,78,22,'#0c1626')}
+    [380,660].forEach(x=>box(g,x-30,open?416:408,60,12,5,'#ffd23f'));
+    if(!open)box(g,500,234,24,186,6,'#ffd23f');
     gems.forEach(([x,y,e])=>{g.save(); g.translate(x,y); g.rotate(.785); box(g,-13,-13,26,26,4,COL[e]); g.restore()});
     cs.forEach((c,i)=>{
       box(g,c.x-20,c.y-56,40,56,18,COL[c.e]); dot(g,c.x,c.y-60,c.e==='fire'?12:9,c.e==='fire'?'#ffd23f':'#c9ecff');
       dot(g,c.x-8,c.y-36,6,'#fff'); dot(g,c.x+8,c.y-36,6,'#fff'); dot(g,c.x-8,c.y-36,3,'#07101f'); dot(g,c.x+8,c.y-36,3,'#07101f');
-      g.fillStyle='#fff'; if(n===1){if(i===who)g.fillText('▼',c.x,c.y-78)}else g.fillText(c.p.name,c.x,c.y-78-(i%3)*30)
+      g.fillStyle='#fff'; if(n===1){if(i===who)g.fillText('▼',c.x,c.y-78)}else if(c.p)g.fillText(c.p.name,c.x,c.y-78-(i%3)*30)
     });
-    g.fillStyle='#fff'; g.fillText(msg,800,150);
+    g.fillStyle='#fff'; g.fillText(msg,800,70);
     $('scores').textContent='Gemas por recoger: '+gems.length;
     players.forEach((p,c)=>info(c,p,n===1?'Controlas a '+(who?'Gota':'Brasa')+' (baja el joystick para cambiar)':'Eres '+(cs.find(x=>x.p===p)?.e==='fire'?'Brasa':'Gota')));
   };
-  const jump=(c,p)=>{const k=n===1?cs[who]:cs.find(x=>x.p===p); if(k&&k.floor&&!wait){k.vy=-850; k.floor=false}};
+  const jump=(c,p)=>{const k=n===1?cs[who]:cs.find(x=>x.p===p); if(k&&k.floor&&!wait){k.vy=-1000; k.floor=false}};
   return {add(){},tap:jump,frame,label:'Toca para saltar'};
 }
 let current=null, gameId='', stream;
